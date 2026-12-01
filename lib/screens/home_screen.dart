@@ -98,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Splits the apps into pages. Page one keeps two rows for the clock.
   List<List<AppInfo>> _paginate(List<AppInfo> apps, int cols, int rows) {
-    final firstCap = cols * math.max(rows - 2, 1);
+    final firstCap = cols * math.max<int>(rows - 2, 1);
     final perPage = cols * rows;
     final pages = <List<AppInfo>>[apps.take(firstCap).toList()];
     for (var i = firstCap; i < apps.length; i += perPage) {
@@ -154,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               child: _AppPage(
                                 apps: pages[i],
                                 columns: s.columns,
-                                rows: i == 0 ? math.max(s.rows - 2, 1) : s.rows,
+                                rows: i == 0 ? math.max<int>(s.rows - 2, 1) : s.rows,
                                 header: i == 0
                                     ? FadeSlideIn(
                                         child: skin.isPulse
