@@ -120,7 +120,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           listenable: Listenable.merge([s, widget.store]),
           builder: (context, _) {
             final pages = _paginate(widget.store.pageApps(), s.columns, s.rows);
-            final page = _page.clamp(0, pages.length - 1);
+            final page = math.min(_page, pages.length - 1);
             final accent = s.perPageAccent && !skin.isPulse
                 ? Fiber.strands[page % Fiber.strands.length]
                 : skin.accent;
