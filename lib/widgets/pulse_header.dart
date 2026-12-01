@@ -2,19 +2,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../core/system_stats.dart';
+import '../core/scope.dart';
 import 'clock_ring.dart';
 import 'stat_bar.dart';
 
 /// Pulse HUD's page-one widget: ring clock and live system bars.
 class PulseHeader extends StatelessWidget {
-  const PulseHeader({super.key, required this.stats});
-
-  final SystemStats stats;
+  const PulseHeader({super.key});
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) {
+          final stats = LauncherScope.of(context).stats;
           final ring = math.max(120.0, math.min(box.maxHeight - 52, 220.0));
           return Column(
             mainAxisAlignment: MainAxisAlignment.center,

@@ -2,6 +2,10 @@
 
     <!-- Needed for the "uninstall" action -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Swipe down on home pulls the notification shade -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- "Apply theme colours to the system" sets a matching wallpaper -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- Android 11+: lets the launcher see every installed app -->
     <queries>
@@ -19,6 +23,9 @@
         </intent>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH" />
         </intent>
     </queries>
 

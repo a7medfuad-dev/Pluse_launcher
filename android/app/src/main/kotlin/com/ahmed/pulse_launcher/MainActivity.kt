@@ -1,13 +1,17 @@
 package com.ahmed.pulse_launcher
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -27,11 +31,10 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newFixedThreadPool(2)
     private val ui = Handler(Looper.getMainLooper())
 
-    // Tells Flutter when an app is installed, removed or updated,
-    // so new apps land on the last page straight away.
+    // Tells Flutter when an app is installed, removed or updated.
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             ui.post { channel?.invokeMethod("appsChanged", null) }
@@ -40,6 +43,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useHighestRefreshRate()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -54,6 +58,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        useHighestRefreshRate()
+    }
+
     override fun onDestroy() {
         try {
             unregisterReceiver(packageReceiver)
@@ -63,6 +72,26 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    /** Flutter doesn't ask for 90/120 Hz on its own; pick the fastest mode at the current resolution. */
+    private fun useHighestRefreshRate() {
+        if (Build.VERSION.SDK_INT < 23) return
+        try {
+            @Suppress("DEPRECATION")
+            val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+            val cur = d.mode
+            val best = d.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            val lp = window.attributes
+            if (lp.preferredDisplayModeId != best.modeId) {
+                lp.preferredDisplayModeId = best.modeId
+                window.attributes = lp
+            }
+        } catch (e: Exception) {
+            // Some devices don't allow it; the system default stays.
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pulse/system")
@@ -70,42 +99,39 @@ class MainActivity : FlutterActivity() {
         ch.setMethodCallHandler { call, result ->
             val pkg = call.argument<String>("package")
             when (call.method) {
-                "getApps" -> worker.execute {
-                    try {
-                        val apps = loadApps()
-                        ui.post { result.success(apps) }
-                    } catch (e: Exception) {
-                        ui.post { result.error("APPS", e.message, null) }
-                    }
+                "getApps" -> background(result) { loadApps() }
+                "getIcons" -> {
+                    val pkgs = call.argument<List<String>>("packages") ?: emptyList()
+                    val size = call.argument<Int>("size") ?: 192
+                    background(result) { loadIcons(pkgs, size) }
                 }
-                "defaultDock" -> {
-                    result.success(defaultDock())
-                }
+                "defaultDock" -> result.success(defaultDock())
                 "launch" -> {
                     val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
                     if (intent != null) {
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                         startActivity(intent)
                         result.success(true)
                     } else {
                         result.success(false)
                     }
                 }
-                "appInfo" -> {
-                    open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                "webSearch" -> {
+                    val q = call.argument<String>("query") ?: ""
+                    open(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q)) ||
+                        open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
                     result.success(null)
                 }
-                "uninstall" -> {
-                    open(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
-                    result.success(null)
-                }
-                "homeSettings" -> {
-                    open(Intent(Settings.ACTION_HOME_SETTINGS))
-                    result.success(null)
-                }
-                "systemSettings" -> {
-                    open(Intent(Settings.ACTION_SETTINGS))
-                    result.success(null)
+                "appInfo" -> done(result, open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))))
+                "uninstall" -> done(result, open(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))))
+                "homeSettings" -> done(result, open(Intent(Settings.ACTION_HOME_SETTINGS)))
+                "systemSettings" -> done(result, open(Intent(Settings.ACTION_SETTINGS)))
+                "displaySettings" -> done(result, open(Intent(Settings.ACTION_DISPLAY_SETTINGS)))
+                "expandNotifications" -> done(result, statusBar("expandNotificationsPanel"))
+                "expandQuickSettings" -> done(result, statusBar("expandSettingsPanel"))
+                "setWallpaper" -> {
+                    val png = call.argument<ByteArray>("png")
+                    if (png == null) result.success(false) else background(result) { setWallpaper(png) }
                 }
                 "memory" -> {
                     val info = ActivityManager.MemoryInfo()
@@ -121,7 +147,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // Home button pressed while Pulse is already the foreground launcher.
+    // Home button pressed while the launcher is already in front.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
@@ -129,12 +155,48 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun open(intent: Intent) {
+    private fun background(result: MethodChannel.Result, work: () -> Any?) {
+        worker.execute {
+            try {
+                val value = work()
+                ui.post { result.success(value) }
+            } catch (e: Exception) {
+                ui.post { result.error("ERR", e.message, null) }
+            }
+        }
+    }
+
+    private fun done(result: MethodChannel.Result, ok: Boolean) = result.success(ok)
+
+    private fun open(intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        return try {
             startActivity(intent)
+            true
         } catch (e: Exception) {
-            // Some OEMs don't expose every settings screen.
+            false
+        }
+    }
+
+    /** Pull down the notification shade or quick settings (needs EXPAND_STATUS_BAR). */
+    @SuppressLint("WrongConstant")
+    private fun statusBar(method: String): Boolean = try {
+        val service = getSystemService("statusbar")
+        Class.forName("android.app.StatusBarManager").getMethod(method).invoke(service)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun setWallpaper(png: ByteArray): Boolean {
+        val bmp = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return false
+        val wm = WallpaperManager.getInstance(this)
+        return if (Build.VERSION.SDK_INT >= 24) {
+            wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+            true
+        } else {
+            wm.setBitmap(bmp)
+            true
         }
     }
 
@@ -145,20 +207,63 @@ class MainActivity : FlutterActivity() {
             .filter { it.activityInfo.packageName != packageName }
             .distinctBy { it.activityInfo.packageName }
             .map {
+                val p = it.activityInfo.packageName
+                val info = try { pm.getPackageInfo(p, 0) } catch (e: Exception) { null }
+                val category = if (Build.VERSION.SDK_INT >= 26) it.activityInfo.applicationInfo.category else -1
                 mapOf(
                     "label" to it.loadLabel(pm).toString(),
-                    "package" to it.activityInfo.packageName,
-                    "icon" to toPng(it.loadIcon(pm)),
-                    "installed" to installTime(it.activityInfo.packageName),
+                    "package" to p,
+                    "installed" to (info?.firstInstallTime ?: 0L),
+                    "updated" to (info?.lastUpdateTime ?: 0L),
+                    "category" to category,
                 )
             }
             .sortedBy { (it["label"] as String).lowercase() }
     }
 
-    private fun installTime(pkg: String): Long = try {
-        packageManager.getPackageInfo(pkg, 0).firstInstallTime
-    } catch (e: Exception) {
-        0L
+    private fun loadIcons(pkgs: List<String>, size: Int): Map<String, Map<String, Any>> {
+        val pm = packageManager
+        val out = HashMap<String, Map<String, Any>>()
+        for (p in pkgs) {
+            try {
+                val launch = pm.getLaunchIntentForPackage(p)
+                val d: Drawable = launch?.let { pm.resolveActivity(it, 0)?.loadIcon(pm) } ?: pm.getApplicationIcon(p)
+                val m = HashMap<String, Any>()
+                if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable) {
+                    m["adaptive"] = true
+                    m["full"] = toPng(renderLayers(listOfNotNull(d.background, d.foreground), size))
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        d.monochrome?.let { mono -> m["mono"] = toPng(renderLayers(listOf(mono), size)) }
+                    }
+                } else {
+                    m["adaptive"] = false
+                    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                    d.setBounds(0, 0, size, size)
+                    d.draw(Canvas(bmp))
+                    m["full"] = toPng(bmp)
+                }
+                out[p] = m
+            } catch (e: Exception) {
+                // skip this one
+            }
+        }
+        return out
+    }
+
+    /**
+     * Adaptive icon layers are 108dp with the middle 72dp visible. Draw them
+     * so the visible square fills the bitmap edge to edge; Flutter clips it
+     * to whichever shape the user picked.
+     */
+    private fun renderLayers(layers: List<Drawable>, size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val pad = size * 18 / 72
+        for (layer in layers) {
+            layer.setBounds(-pad, -pad, size + pad, size + pad)
+            layer.draw(canvas)
+        }
+        return bmp
     }
 
     private fun resolve(intent: Intent): String? =
@@ -166,13 +271,9 @@ class MainActivity : FlutterActivity() {
             ?.activityInfo?.packageName
             ?.takeIf { it != "android" }
 
-    /** Phone, messages, browser, camera — whatever the system uses by default. */
+    /** Phone, messages, browser, camera: whatever the system uses by default. */
     private fun defaultDock(): List<String> {
-        val sms = try {
-            Telephony.Sms.getDefaultSmsPackage(this)
-        } catch (e: Exception) {
-            null
-        }
+        val sms = try { Telephony.Sms.getDefaultSmsPackage(this) } catch (e: Exception) { null }
         return listOfNotNull(
             resolve(Intent(Intent.ACTION_DIAL)),
             sms,
@@ -181,13 +282,10 @@ class MainActivity : FlutterActivity() {
         ).distinct()
     }
 
-    private fun toPng(d: Drawable): ByteArray {
-        val size = 144
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, size, size)
-        d.draw(Canvas(bmp))
+    private fun toPng(bmp: Bitmap): ByteArray {
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
         return out.toByteArray()
     }
 }

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../core/arabic_date.dart';
+import '../core/scope.dart';
 import '../core/theme.dart';
 
 /// The big animated clock: seconds arc (accent), hour arc (amber),
@@ -61,17 +61,17 @@ class _ClockRingState extends State<ClockRing> with TickerProviderStateMixin {
                     textDirection: TextDirection.ltr,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('${two(now.hour)}:${two(now.minute)}',
+                      Text('${_two(now.hour)}:${_two(now.minute)}',
                           style: Hud.mono(size: 52, weight: FontWeight.w300, spacing: -1)),
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10, left: 2),
-                        child: Text(two(now.second),
+                        child: Text(_two(now.second),
                             style: Hud.mono(size: 14, color: accent)),
                       ),
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(arabicDate(now), style: Hud.ar(size: 13, color: Hud.dim)),
+                  Text(LauncherScope.strings(context).date(now), style: Skin.of(context).t(13, color: Hud.dim)),
                 ],
               ),
             ],
@@ -178,3 +178,5 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter old) => true;
 }
+
+String _two(int v) => v.toString().padLeft(2, '0');
