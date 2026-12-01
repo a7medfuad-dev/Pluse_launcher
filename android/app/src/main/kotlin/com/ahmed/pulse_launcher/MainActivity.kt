@@ -1,0 +1,123 @@
+package com.ahmed.pulse_launcher
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+    private val worker = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pulse/system")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            val pkg = call.argument<String>("package")
+            when (call.method) {
+                "getApps" -> worker.execute {
+                    try {
+                        val apps = loadApps()
+                        ui.post { result.success(apps) }
+                    } catch (e: Exception) {
+                        ui.post { result.error("APPS", e.message, null) }
+                    }
+                }
+                "launch" -> {
+                    val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+                    if (intent != null) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "appInfo" -> {
+                    open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                    result.success(null)
+                }
+                "uninstall" -> {
+                    open(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                    result.success(null)
+                }
+                "homeSettings" -> {
+                    open(Intent(Settings.ACTION_HOME_SETTINGS))
+                    result.success(null)
+                }
+                "systemSettings" -> {
+                    open(Intent(Settings.ACTION_SETTINGS))
+                    result.success(null)
+                }
+                "memory" -> {
+                    val info = ActivityManager.MemoryInfo()
+                    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+                    result.success(mapOf("total" to info.totalMem, "avail" to info.availMem))
+                }
+                "storage" -> {
+                    val s = StatFs(Environment.getDataDirectory().path)
+                    result.success(mapOf("total" to s.totalBytes, "avail" to s.availableBytes))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    // Home button pressed while Pulse is already the foreground launcher.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            channel?.invokeMethod("onHome", null)
+        }
+    }
+
+    private fun open(intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            // Some OEMs don't expose every settings screen.
+        }
+    }
+
+    private fun loadApps(): List<Map<String, Any>> {
+        val pm = packageManager
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(query, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .map {
+                mapOf(
+                    "label" to it.loadLabel(pm).toString(),
+                    "package" to it.activityInfo.packageName,
+                    "icon" to toPng(it.loadIcon(pm)),
+                )
+            }
+            .sortedBy { (it["label"] as String).lowercase() }
+    }
+
+    private fun toPng(d: Drawable): ByteArray {
+        val size = 144
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(bmp))
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
+}
