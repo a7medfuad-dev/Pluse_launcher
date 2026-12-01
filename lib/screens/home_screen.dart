@@ -102,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final perPage = cols * rows;
     final pages = <List<AppInfo>>[apps.take(firstCap).toList()];
     for (var i = firstCap; i < apps.length; i += perPage) {
-      pages.add(apps.sublist(i, math.min(i + perPage, apps.length)));
+      pages.add(apps.sublist(i, math.min<int>(i + perPage, apps.length)));
     }
     return pages;
   }
@@ -120,7 +120,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           listenable: Listenable.merge([s, widget.store]),
           builder: (context, _) {
             final pages = _paginate(widget.store.pageApps(), s.columns, s.rows);
-            final page = math.min(_page, pages.length - 1);
+            final page = math.min<int>(_page, pages.length - 1);
             final accent = s.perPageAccent && !skin.isPulse
                 ? Fiber.strands[page % Fiber.strands.length]
                 : skin.accent;
@@ -176,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (s.showDock)
                           Dock(
                             apps: widget.store.dockApps(),
-                            iconSize: math.min(s.iconSize, 56),
+                            iconSize: math.min<double>(s.iconSize, 56),
                             accent: accent,
                             onTap: _launch,
                             onLongPress: _longPress,
