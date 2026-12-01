@@ -8,9 +8,17 @@ import 'app_info.dart';
 class SystemChannel {
   static const _c = MethodChannel('pulse/system');
 
-  static void onHome(void Function() handler) {
+  static void listen({
+    required void Function() onHome,
+    required void Function() onAppsChanged,
+  }) {
     _c.setMethodCallHandler((call) async {
-      if (call.method == 'onHome') handler();
+      switch (call.method) {
+        case 'onHome':
+          onHome();
+        case 'appsChanged':
+          onAppsChanged();
+      }
     });
   }
 
@@ -21,9 +29,14 @@ class SystemChannel {
               label: m['label'] as String,
               package: m['package'] as String,
               icon: m['icon'] as Uint8List,
+              installed: (m['installed'] as num?)?.toInt() ?? 0,
             ))
         .toList();
   }
+
+  /// Phone, messages, browser and camera packages, when the system has them.
+  static Future<List<String>> defaultDock() async =>
+      await _c.invokeListMethod<String>('defaultDock') ?? const [];
 
   static Future<bool> launch(String package) async =>
       await _c.invokeMethod<bool>('launch', {'package': package}) ?? false;

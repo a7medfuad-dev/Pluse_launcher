@@ -1,17 +1,24 @@
 package com.ahmed.pulse_launcher
 
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.provider.MediaStore
 import android.provider.Settings
+import android.provider.Telephony
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +29,39 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
+
+    // Tells Flutter when an app is installed, removed or updated,
+    // so new apps land on the last page straight away.
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            ui.post { channel?.invokeMethod("appsChanged", null) }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageReceiver, filter)
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(packageReceiver)
+        } catch (e: Exception) {
+            // already unregistered
+        }
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,6 +77,9 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         ui.post { result.error("APPS", e.message, null) }
                     }
+                }
+                "defaultDock" -> {
+                    result.success(defaultDock())
                 }
                 "launch" -> {
                     val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
@@ -106,9 +149,36 @@ class MainActivity : FlutterActivity() {
                     "label" to it.loadLabel(pm).toString(),
                     "package" to it.activityInfo.packageName,
                     "icon" to toPng(it.loadIcon(pm)),
+                    "installed" to installTime(it.activityInfo.packageName),
                 )
             }
             .sortedBy { (it["label"] as String).lowercase() }
+    }
+
+    private fun installTime(pkg: String): Long = try {
+        packageManager.getPackageInfo(pkg, 0).firstInstallTime
+    } catch (e: Exception) {
+        0L
+    }
+
+    private fun resolve(intent: Intent): String? =
+        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+            ?.takeIf { it != "android" }
+
+    /** Phone, messages, browser, camera — whatever the system uses by default. */
+    private fun defaultDock(): List<String> {
+        val sms = try {
+            Telephony.Sms.getDefaultSmsPackage(this)
+        } catch (e: Exception) {
+            null
+        }
+        return listOfNotNull(
+            resolve(Intent(Intent.ACTION_DIAL)),
+            sms,
+            resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)),
+            resolve(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
+        ).distinct()
     }
 
     private fun toPng(d: Drawable): ByteArray {

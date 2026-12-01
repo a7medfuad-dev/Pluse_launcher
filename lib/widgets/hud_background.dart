@@ -4,9 +4,9 @@ import '../core/theme.dart';
 
 /// Faint HUD grid with a slow scan band sweeping down the screen.
 class HudBackground extends StatefulWidget {
-  const HudBackground({super.key, required this.child});
+  const HudBackground({super.key, this.child});
 
-  final Widget child;
+  final Widget? child;
 
   @override
   State<HudBackground> createState() => _HudBackgroundState();
@@ -41,7 +41,7 @@ class _HudBackgroundState extends State<HudBackground>
               ),
             ),
           ),
-          widget.child,
+          if (widget.child != null) widget.child!,
         ],
       ),
     );

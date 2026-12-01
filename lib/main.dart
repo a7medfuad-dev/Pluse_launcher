@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'core/apps_store.dart';
 import 'core/settings.dart';
 import 'core/system_channel.dart';
+import 'core/system_stats.dart';
 import 'core/theme.dart';
 import 'screens/home_screen.dart';
 
@@ -21,19 +22,30 @@ Future<void> main() async {
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   final settings = await LauncherSettings.load();
-  final store = AppsStore()..refresh();
+  final store = AppsStore(settings)..refresh();
+  final stats = SystemStats();
 
-  // Pressing the Home button while the launcher is open returns to the home screen.
-  SystemChannel.onHome(() => navigatorKey.currentState?.popUntil((r) => r.isFirst));
+  SystemChannel.listen(
+    // Home button while the launcher is open: back to the first screen.
+    onHome: () => navigatorKey.currentState?.popUntil((r) => r.isFirst),
+    // An app was installed, removed or updated.
+    onAppsChanged: store.refresh,
+  );
 
-  runApp(PulseLauncher(settings: settings, store: store));
+  runApp(Launcher(settings: settings, store: store, stats: stats));
 }
 
-class PulseLauncher extends StatelessWidget {
-  const PulseLauncher({super.key, required this.settings, required this.store});
+class Launcher extends StatelessWidget {
+  const Launcher({
+    super.key,
+    required this.settings,
+    required this.store,
+    required this.stats,
+  });
 
   final LauncherSettings settings;
   final AppsStore store;
+  final SystemStats stats;
 
   @override
   Widget build(BuildContext context) {
@@ -43,10 +55,10 @@ class PulseLauncher extends StatelessWidget {
         navigatorKey: navigatorKey,
         debugShowCheckedModeBanner: false,
         title: 'Pulse',
-        theme: Hud.theme(settings.accent),
+        theme: Skin.build(settings.skin, settings.accentIndex).toTheme(),
         builder: (context, child) =>
             Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: HomeScreen(settings: settings, store: store),
+        home: HomeScreen(settings: settings, store: store, stats: stats),
       ),
     );
   }

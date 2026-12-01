@@ -25,8 +25,14 @@ class StatBar extends StatelessWidget {
           Row(
             children: [
               Text(label, style: Hud.mono(size: 11, color: Hud.dim, spacing: 1)),
-              const Spacer(),
-              Text(value, style: Hud.mono(size: 11)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(value,
+                    maxLines: 1,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: Hud.mono(size: 11)),
+              ),
             ],
           ),
           const SizedBox(height: 6),

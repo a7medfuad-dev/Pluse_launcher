@@ -5,14 +5,13 @@ const _months = [
 ];
 const _digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 
-String arabicDigits(Object v) =>
-    v.toString().split('').map((c) {
+String arabicDigits(Object v) => v.toString().split('').map((c) {
       final d = int.tryParse(c);
       return d == null ? c : _digits[d];
     }).join();
 
-/// e.g. "الثلاثاء · ١ كانون الأول"
+/// e.g. "الثلاثاء ١ كانون الأول"
 String arabicDate(DateTime d) =>
-    '${_weekdays[d.weekday - 1]} · ${arabicDigits(d.day)} ${_months[d.month - 1]}';
+    '${_weekdays[d.weekday - 1]} ${arabicDigits(d.day)} ${_months[d.month - 1]}';
 
 String two(int v) => v.toString().padLeft(2, '0');
